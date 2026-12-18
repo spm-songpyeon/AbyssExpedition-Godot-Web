@@ -336,11 +336,11 @@ window.abyssNet = (function () {
 	function mailPush() {
 		const box = MAIL.list.filter((d) => mine(d.m)).map((d) => ({
 			id: d.id, title: String(d.m.title || '운영자 우편').slice(0, 60), body: String(d.m.body || '').slice(0, 400),
-			b: num(d.m.badges), sh: num(d.m.shards), t: +(d.m.at || d.m.t) || 0, exp: +d.m.exp || 0, got: MAIL.claim[d.id] || null,
+			b: num(d.m.badges), sh: num(d.m.shards), cs: num(d.m.cshards), t: +(d.m.at || d.m.t) || 0, exp: +d.m.exp || 0, got: MAIL.claim[d.id] || null,
 		})).sort((x, y) => y.t - x.t);
 		const out = { t: 'mail', box, owner: !!(me && me.isOwner) };
 		if (out.owner) out.all = MAIL.list.map((d) => ({
-			id: d.id, title: String(d.m.title || '').slice(0, 60), b: num(d.m.badges), sh: num(d.m.shards), t: +d.m.t || 0, exp: +d.m.exp || 0,
+			id: d.id, title: String(d.m.title || '').slice(0, 60), b: num(d.m.badges), sh: num(d.m.shards), cs: num(d.m.cshards), t: +d.m.t || 0, exp: +d.m.exp || 0,
 			to: d.m.to === '*' ? '전체' : d.m.nm ? '이름: ' + String(d.m.nm).slice(0, 40) : d.m.ch ? '쿠폰 코드' : '지정 계정', got: MAIL.stat[d.id] || 0,
 		})).sort((x, y) => y.t - x.t);
 		ev(out);
@@ -371,7 +371,7 @@ window.abyssNet = (function () {
 			const d = MAIL.list.find((x) => x.id === id);
 			if (!d || !mine(d.m) || MAIL.claim[id]) continue;
 			MAIL.claim[id] = { s: slot | 0, t: Date.now() };
-			got.push({ id, b: num(d.m.badges), sh: num(d.m.shards) });
+			got.push({ id, b: num(d.m.badges), sh: num(d.m.shards), cs: num(d.m.cshards) });
 		}
 		lset('abyss-mailc', JSON.stringify(MAIL.claim));
 		if (got.length && db && me && me.id) db.doc('mailr/' + me.id).set({ c: MAIL.claim }).catch(() => { });
@@ -394,7 +394,7 @@ window.abyssNet = (function () {
 		const title = String(o.title || '').trim().slice(0, 60);
 		if (!title) { ev({ t: 'mailmsg', ok: false, m: '제목을 입력하세요.' }); return; }
 		const now = Date.now();
-		const doc = { title, body: String(o.body || '').trim().slice(0, 400), badges: num(o.b), shards: num(o.sh), t: now };
+		const doc = { title, body: String(o.body || '').trim().slice(0, 400), badges: num(o.b), shards: num(o.sh), cshards: num(o.cs), t: now };
 		if ((o.days | 0) > 0) doc.exp = now + (o.days | 0) * 864e5;
 		const v = String(o.v || '').trim();
 		if (o.to === 'nm') { if (!v) { ev({ t: 'mailmsg', ok: false, m: '받을 사람 이름을 입력하세요.' }); return; } doc.nm = v.slice(0, 40); }
@@ -467,4 +467,44 @@ window.abyssNet = (function () {
 		document.addEventListener('webkitfullscreenchange', upd);
 	}
 	if (document.body) make(); else window.addEventListener('DOMContentLoaded', make);
+})();
+
+// ======================================================================
+// 키 넘겨주기: 게임(Godot)은 키를 게임 화면 칸(canvas)에서만 받아요.
+// 일반 브라우저로 claude.ai 에서 열면, 클릭해도 그 칸으로 입력 위치가 안 옮겨져서 키가 사라질 때가 있어요.
+// 그래서 키가 페이지 다른 곳으로 들어오면 잡아서 게임 화면 칸으로 넘겨주고, 클릭할 때마다 입력 위치를 게임 쪽으로 당겨요.
+// (글 쓰는 칸·한글 조합 칸으로 가는 키는 건드리지 않아요)
+// ======================================================================
+(function () {
+	'use strict';
+	function cv() { return document.getElementById('canvas'); }
+	function typing(t) {
+		if (!t || t.nodeType !== 1) return false;
+		const tag = t.tagName;
+		return tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable || !!(t.closest && t.closest('.ime'));
+	}
+	function grab() {
+		try { window.focus(); } catch (_) {}
+		const c = cv();
+		if (c && document.activeElement !== c && !typing(document.activeElement)) {
+			try { c.focus({ preventScroll: true }); } catch (_) {}
+		}
+	}
+	['keydown', 'keyup'].forEach(function (type) {
+		window.addEventListener(type, function (ev) {
+			if (ev.__abyss) return;
+			const c = cv();
+			if (!c || ev.target === c || typing(ev.target)) return;
+			const e2 = new KeyboardEvent(type, {
+				key: ev.key, code: ev.code, location: ev.location, repeat: ev.repeat,
+				ctrlKey: ev.ctrlKey, shiftKey: ev.shiftKey, altKey: ev.altKey, metaKey: ev.metaKey,
+				bubbles: true, cancelable: true,
+			});
+			e2.__abyss = true;
+			c.dispatchEvent(e2);
+			if (e2.defaultPrevented) ev.preventDefault();
+			grab();
+		}, true);
+	});
+	window.addEventListener('pointerdown', grab, true);
 })();
