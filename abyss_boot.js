@@ -95,6 +95,9 @@ window.abyssNet = (function () {
 		return 'https://abyss-relay.abyss-game.workers.dev';
 	})();
 	const RELAY_WS = RELAY.replace(/^http/, 'ws');
+	// 방 묶음: 게임이 판 이름(버전 · 테스트서버)을 알려 줘요. 묶음이 다르면 같은 방 코드라도 서로 안 만나요
+	let NS = '';
+	const nsq = () => (NS ? '?ns=' + encodeURIComponent(NS) : '');
 	let rootRoom = null, db = null, user = null, me = null;
 	const ready = (async () => {
 		if (!hasClaude) { ev({ t: 'ready', room: true, db: false, local: !RELAY }); return; }
@@ -150,7 +153,7 @@ window.abyssNet = (function () {
 	function relayRoom(name) {
 		return new Promise((resolve, reject) => {
 			let ws;
-			try { ws = new WebSocket(RELAY_WS + '/room/' + encodeURIComponent(name)); } catch (e) { reject({ code: 'connect' }); return; }
+			try { ws = new WebSocket(RELAY_WS + '/room/' + encodeURIComponent(name) + nsq()); } catch (e) { reject({ code: 'connect' }); return; }
 			const others = {};
 			let mine = {}, snap = Object.freeze([]), done = false, beat = 0, sentAt = 0;
 			const rebuild = () => { snap = Object.freeze(Object.keys(others).map((k) => ({ peer: k, sameTab: false, isMe: false, presence: others[k] }))); };
@@ -335,7 +338,7 @@ window.abyssNet = (function () {
 					ev({ t: 'lobby', list: sn.docs.map((d) => Object.assign({ code: d.id }, d.data() || {})), now: Date.now() });
 				}, () => ev({ t: 'lobby', list: [], err: 1, now: Date.now() }));
 			} else if (!hasClaude && RELAY) {   // 중계 서버의 방 목록 (보고 있을 때만 4초마다)
-				const tick = () => fetch(RELAY + '/lobby', { cache: 'no-store' }).then((r) => r.json()).then((o) => ev({ t: 'lobby', list: Array.isArray(o.list) ? o.list : [], now: +o.now || Date.now() })).catch(() => ev({ t: 'lobby', list: [], err: 1, now: Date.now() }));
+				const tick = () => fetch(RELAY + '/lobby' + nsq(), { cache: 'no-store' }).then((r) => r.json()).then((o) => ev({ t: 'lobby', list: Array.isArray(o.list) ? o.list : [], now: +o.now || Date.now() })).catch(() => ev({ t: 'lobby', list: [], err: 1, now: Date.now() }));
 				tick();
 				lobbyLocalT = setInterval(tick, 4000);
 			} else if (!hasClaude) {
@@ -351,14 +354,14 @@ window.abyssNet = (function () {
 		v.t = Date.now();
 		ready.then(() => {
 			if (db) db.doc('lobby/' + code).set(v).catch(() => { });
-			else if (!hasClaude && RELAY) fetch(RELAY + '/lobby/' + encodeURIComponent(code), { method: 'POST', body: JSON.stringify(v) }).catch(() => { });
+			else if (!hasClaude && RELAY) fetch(RELAY + '/lobby/' + encodeURIComponent(code) + nsq(), { method: 'POST', body: JSON.stringify(v) }).catch(() => { });
 			else if (!hasClaude) { try { const o = JSON.parse(localStorage.getItem('abyss-lobby') || '{}'); o[code] = v; localStorage.setItem('abyss-lobby', JSON.stringify(o)); } catch (e) { } }
 		});
 	}
 	function lobbyClose(code) {
 		ready.then(() => {
 			if (db) db.doc('lobby/' + code).delete().catch(() => { });
-			else if (!hasClaude && RELAY) fetch(RELAY + '/lobby/' + encodeURIComponent(code), { method: 'DELETE', keepalive: true }).catch(() => { });
+			else if (!hasClaude && RELAY) fetch(RELAY + '/lobby/' + encodeURIComponent(code) + nsq(), { method: 'DELETE', keepalive: true }).catch(() => { });
 			else if (!hasClaude) { try { const o = JSON.parse(localStorage.getItem('abyss-lobby') || '{}'); delete o[code]; localStorage.setItem('abyss-lobby', JSON.stringify(o)); } catch (e) { } }
 		});
 	}
@@ -475,6 +478,7 @@ window.abyssNet = (function () {
 	}
 
 	return {
+		setNs: (s) => { NS = String(s || '').toLowerCase().replace(/[^a-z0-9.\-]/g, '').slice(0, 24); },
 		join: (code, id, name) => { join(String(code), id | 0, String(name)); },
 		leave: () => { leave(); },
 		send: (to, rel, d, ch) => send(to, !!rel, String(d), ch | 0),
@@ -591,13 +595,19 @@ window.abyssNet = (function () {
 			if (e.key === 'Enter') {
 				e.preventDefault();
 				q.push({ k: 'send', id: cur, v: el.value });
-				el.value = '';
+				if (el._keep) el.blur(); else el.value = '';   // 방 이름 같은 칸은 글자를 남겨요
 			} else if (e.key === 'Escape') {
 				e.preventDefault();
 				q.push({ k: 'esc', id: cur });
 			}
 		});
 		el.addEventListener('keyup', function (e) { e.stopPropagation(); });
+		// 글자가 바뀔 때마다 알려요 (같은 칸의 앞 소식은 덮어써요)
+		el.addEventListener('input', function () {
+			const last = q[q.length - 1];
+			if (last && last.k === 'change' && last.id === cur) last.v = el.value;
+			else q.push({ k: 'change', id: cur, v: el.value });
+		});
 		document.body.appendChild(el);
 		return el;
 	}
@@ -610,14 +620,17 @@ window.abyssNet = (function () {
 	}
 	window.abyssText = {
 		// 이미 같은 칸이 열려 있으면 자리만 옮겨요 (focus 는 처음 열 때만)
-		open: function (id, fx, fy, fw, fh, ph, focus) {
+		// val 을 주면 그 글자로 채우고, Enter 를 눌러도 지우지 않아요 (방 이름 칸)
+		open: function (id, fx, fy, fw, fh, ph, focus, val) {
 			make();
 			const again = cur === id && el.style.display !== 'none';
 			cur = id;
 			place(fx, fy, fw, fh);
 			if (!again) {
 				el.placeholder = ph || '';
-				el.value = '';
+				el._keep = typeof val === 'string';
+				el.maxLength = el._keep ? 20 : 120;
+				el.value = el._keep ? val : '';
 				el.style.display = 'block';
 				if (focus) setTimeout(function () { try { el.focus({ preventScroll: true }); } catch (_) {} }, 0);
 			}
