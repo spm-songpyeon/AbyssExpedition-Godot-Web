@@ -23,8 +23,9 @@ const MAX_MSG = 8000;       // 한 번에 받는 상태 크기 한도 (게임은
 const RATE = 60;            // 1초에 이보다 많이 보내면 끊어요 (게임은 1초에 20번까지)
 const LOBBY_TTL = 40000;    // 40초 넘게 소식이 없는 방은 목록에서 빼요
 const LOBBY_MAX = 300;
-// 방을 아시아·태평양 쪽 서버에 만들어요 (한국 플레이어 지연 줄이기). 이미 만들어진 방·목록은 처음 생긴 자리에 남아서, 목록은 이름을 새로 지었어요
-const WHERE = { locationHint: "apac" };
+// 방 자리: 자동 (처음 들어온 사람이 접속한 Cloudflare 근처에 생겨요).
+// 무료 요금제는 한국 접속을 미국 시애틀(SEA)로 보내서, 아시아(apac)로 지정하면 시애틀→아시아로 한 번 더 돌아 오히려 느려졌어요 (왕복 약 0.29초).
+const WHERE = {};
 
 const CORS = {
 	"Access-Control-Allow-Origin": "*",
@@ -44,8 +45,8 @@ export default {
 			return env.ROOM.get(env.ROOM.idFromName(code), WHERE).fetch(req);
 		}
 		if (url.pathname === "/lobby" || url.pathname.startsWith("/lobby/"))
-			return env.LOBBY.get(env.LOBBY.idFromName("main-apac"), WHERE).fetch(req);
-		if (url.pathname === "/") return new Response("abyss relay ok (apac)", { headers: CORS });
+			return env.LOBBY.get(env.LOBBY.idFromName("main-auto"), WHERE).fetch(req);
+		if (url.pathname === "/") return new Response("abyss relay ok (auto)", { headers: CORS });
 		return new Response("not found", { status: 404, headers: CORS });
 	},
 };
