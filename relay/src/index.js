@@ -23,6 +23,8 @@ const MAX_MSG = 8000;       // 한 번에 받는 상태 크기 한도 (게임은
 const RATE = 60;            // 1초에 이보다 많이 보내면 끊어요 (게임은 1초에 20번까지)
 const LOBBY_TTL = 40000;    // 40초 넘게 소식이 없는 방은 목록에서 빼요
 const LOBBY_MAX = 300;
+// 방을 아시아·태평양 쪽 서버에 만들어요 (한국 플레이어 지연 줄이기). 이미 만들어진 방·목록은 처음 생긴 자리에 남아서, 목록은 이름을 새로 지었어요
+const WHERE = { locationHint: "apac" };
 
 const CORS = {
 	"Access-Control-Allow-Origin": "*",
@@ -39,11 +41,11 @@ export default {
 		if (m) {
 			if (req.headers.get("Upgrade") !== "websocket") return new Response("websocket only", { status: 426, headers: CORS });
 			const code = m[1].toUpperCase();
-			return env.ROOM.get(env.ROOM.idFromName(code)).fetch(req);
+			return env.ROOM.get(env.ROOM.idFromName(code), WHERE).fetch(req);
 		}
 		if (url.pathname === "/lobby" || url.pathname.startsWith("/lobby/"))
-			return env.LOBBY.get(env.LOBBY.idFromName("main")).fetch(req);
-		if (url.pathname === "/") return new Response("abyss relay ok", { headers: CORS });
+			return env.LOBBY.get(env.LOBBY.idFromName("main-apac"), WHERE).fetch(req);
+		if (url.pathname === "/") return new Response("abyss relay ok (apac)", { headers: CORS });
 		return new Response("not found", { status: 404, headers: CORS });
 	},
 };
